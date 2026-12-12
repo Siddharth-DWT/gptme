@@ -184,7 +184,7 @@ def _str_dict(value: Any) -> dict[str, str]:
 def _str_list(value: Any) -> list[str]:
     if not isinstance(value, list):
         return []
-    return [str(v) for v in value]
+    return [str(v).lower() if isinstance(v, bool) else str(v) for v in value]
 
 
 def _server_from_entry(
