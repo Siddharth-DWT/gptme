@@ -1,6 +1,7 @@
 """Tests for `gptme-util explain`."""
 
 import json
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -204,3 +205,29 @@ def test_explain_unknown_topic_with_empty_faq_has_no_blank_suggestion(runner):
     assert result.exit_code == 1
     assert "No topics available" in result.output
     assert "Did you mean" not in result.output
+
+
+def test_faq_is_read_as_utf8(tmp_path, monkeypatch):
+    # The bundled FAQ has non-ASCII text ("—"). Read in the locale, a Windows
+    # cp1252 install shows it as "â€”". Fail a read that leaves the encoding to
+    # the locale, so this also fails without the fix on a UTF-8 host.
+    real_read_text = Path.read_text
+
+    def locale_read_text(self, *args, **kwargs):
+        if "encoding" not in kwargs:
+            return self.read_bytes().decode("cp1252", errors="replace")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locale_read_text)
+    faq = tmp_path / "faq.yaml"
+    faq.write_bytes(
+        "topics:\n"
+        "  - topic: tools\n"
+        "    question: Qué?\n"
+        "    answer: bound what a session can do — 你好\n".encode()
+    )
+
+    (entry,) = load_faq(str(faq))
+
+    assert entry.question == "Qué?"
+    assert entry.answer == "bound what a session can do — 你好"
