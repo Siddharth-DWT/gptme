@@ -117,6 +117,60 @@ def test_trust_does_not_cross_workspaces(tmp_path, monkeypatch):
     assert check_project_shell_trust(cmd, [], ws_a, interactive=False) is True
 
 
+def test_trust_for_a_non_ascii_workspace_is_saved_as_utf8(tmp_path, monkeypatch):
+    """A workspace path outside the Windows code page is still remembered.
+
+    The db is keyed by workspace path. Written in the locale encoding, a cp1252
+    install cannot encode "项目", the write fails (and is only logged), and the
+    user is asked again on every run.
+    """
+    db = tmp_path / "project-trust.toml"
+    monkeypatch.setattr(trust_mod, "_trust_db_path", lambda: db)
+    real_write_text = Path.write_text
+
+    def locale_write_text(self, data, *args, **kwargs):
+        if "encoding" not in kwargs:
+            raise UnicodeEncodeError("cp1252", data, 0, 1, "simulated locale")
+        return real_write_text(self, data, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", locale_write_text)
+    ws = tmp_path / "项目 café"
+    ws.mkdir()
+    h = compute_shell_hash("./scripts/setup.sh", [])
+
+    _record(h, approved=True, workspace=ws)
+
+    assert is_trusted(h, ws)
+    assert "项目 café" in db.read_bytes().decode("utf-8")
+
+
+def test_a_legacy_locale_trust_db_still_loads(tmp_path, monkeypatch):
+    """A db an older gptme wrote in the cp1252 locale keeps its approvals.
+
+    The next save rewrites it as UTF-8 and keeps the original bytes.
+    """
+    import locale
+
+    db = tmp_path / "project-trust.toml"
+    monkeypatch.setattr(trust_mod, "_trust_db_path", lambda: db)
+    monkeypatch.setattr(locale, "getencoding", lambda: "cp1252", raising=False)
+    monkeypatch.setattr(locale, "getpreferredencoding", lambda *a, **k: "cp1252")
+    ws = tmp_path / "café"
+    ws.mkdir()
+    h = compute_shell_hash("./scripts/setup.sh", [])
+    key = str(ws.resolve()).replace("\\", "\\\\")
+    legacy = f'[workspaces."{key}"."{h}"]\napproved = true\n'.encode("cp1252")
+    db.write_bytes(legacy)
+
+    assert is_trusted(h, ws)
+
+    _record(compute_shell_hash("make", []), approved=True, workspace=ws)
+
+    assert db.with_name(db.name + ".orig").read_bytes() == legacy
+    assert is_trusted(h, ws)
+    assert "café" in db.read_bytes().decode("utf-8")
+
+
 # ---------------------------------------------------------------------------
 # check_project_shell_trust — non-interactive (the common automated path)
 # ---------------------------------------------------------------------------

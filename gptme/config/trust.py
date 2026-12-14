@@ -214,11 +214,14 @@ def _trust_db_path() -> Path:
 def _load_db() -> dict:
     import tomlkit
 
+    from .user import _read_config_text
+
     p = _trust_db_path()
     if not p.exists():
         return {}
     try:
-        return tomlkit.loads(p.read_text()).unwrap()
+        # UTF-8 first, then the legacy code page an older gptme wrote it in.
+        return tomlkit.loads(_read_config_text(p)).unwrap()
     except Exception as exc:  # pragma: no cover
         logger.warning("Could not read project trust db %s: %s", p, exc)
         return {}
@@ -227,10 +230,15 @@ def _load_db() -> dict:
 def _save_db(db: dict) -> None:
     import tomlkit
 
+    from .user import _back_up_before_reencoding
+
     p = _trust_db_path()
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(tomlkit.dumps(db))
+        _back_up_before_reencoding(p)
+        # The keys are workspace paths: in the locale encoding, a path outside
+        # the Windows code page (C:\项目) cannot be saved at all.
+        p.write_text(tomlkit.dumps(db), encoding="utf-8")
     except Exception as exc:  # pragma: no cover
         logger.warning("Could not write project trust db %s: %s", p, exc)
 
