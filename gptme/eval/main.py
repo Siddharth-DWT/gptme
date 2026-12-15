@@ -996,7 +996,7 @@ def _multiprocessing_logging() -> Generator[None, None, None]:
 
 def _read_case_results(cases_file: Path) -> Generator[CaseResult, None, None]:
     if cases_file.exists():
-        with open(cases_file, newline="") as csvfile:
+        with open(cases_file, newline="", encoding="utf-8") as csvfile:
             reader = csv.DictReader(csvfile)
             for row in reader:
                 yield CaseResult(
@@ -1007,7 +1007,7 @@ def _read_case_results(cases_file: Path) -> Generator[CaseResult, None, None]:
 
 
 def _write_case_results(cases_file: Path, results: list[CaseResult]):
-    with open(cases_file, "w", newline="") as csvfile:
+    with open(cases_file, "w", newline="", encoding="utf-8") as csvfile:
         fieldnames = ["Case", "Passed", "Duration"]
         writer = csv.DictWriter(csvfile, fieldnames=fieldnames)
         writer.writeheader()
@@ -1022,7 +1022,7 @@ def _write_case_results(cases_file: Path, results: list[CaseResult]):
 
 def read_log_file(file_path: Path) -> str:
     if file_path.exists():
-        with open(file_path) as f:
+        with open(file_path, encoding="utf-8") as f:
             return f.read()
     return ""
 
@@ -1030,7 +1030,7 @@ def read_log_file(file_path: Path) -> str:
 def read_results_from_csv(filename: str) -> dict[ModelConfig, list[EvalResult]]:
     model_results: dict[ModelConfig, list[EvalResult]] = defaultdict(list)
     results_dir = Path(filename).parent
-    with open(filename, newline="") as csvfile:
+    with open(filename, newline="", encoding="utf-8") as csvfile:
         reader = csv.DictReader(csvfile)
         for row in reader:
             model_name = row["Model"]
@@ -1213,7 +1213,7 @@ def write_results(
 
     csv_filename = results_dir / "eval_results.csv"
 
-    with open(csv_filename, "w", newline="") as csvfile:
+    with open(csv_filename, "w", newline="", encoding="utf-8") as csvfile:
         fieldnames = [
             "Model",
             "Tool Format",
@@ -1264,7 +1264,8 @@ def write_results(
                 streams = ["gen_stdout", "gen_stderr", "run_stdout", "run_stderr"]
                 for stream in streams:
                     stream_file = test_dir / f"{stream}.txt"
-                    with open(stream_file, "w", newline="\n") as f:
+                    # Model and command output: anything, not just the locale.
+                    with open(stream_file, "w", newline="\n", encoding="utf-8") as f:
                         f.write(getattr(result, stream))
 
                 row = {

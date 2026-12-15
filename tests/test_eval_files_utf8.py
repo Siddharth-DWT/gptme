@@ -9,6 +9,7 @@ could not be uploaded at all.
 
 import base64
 import builtins
+import importlib
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,9 @@ import pytest
 from gptme.eval import execenv, filestore
 from gptme.eval.execenv import DockerExecutionEnv, DockerGPTMeEnv
 from gptme.eval.filestore import FileStore
+
+# `gptme.eval.main` the attribute is the click command; this is the module.
+eval_main = importlib.import_module("gptme.eval.main")
 
 TEXT = "你好 café 🚀\n"
 BINARY = b"\x89PNG\r\n\x1a\n\x00\xff\xfe"
@@ -42,7 +46,7 @@ def locale_io(monkeypatch):
             raise UnicodeDecodeError("cp1252", b"\x81", 0, 1, "locale")
         return real_read_text(self, *args, **kwargs)
 
-    for module in (execenv, filestore):
+    for module in (execenv, filestore, eval_main):
         monkeypatch.setattr(module, "open", text_open, raising=False)
     monkeypatch.setattr(Path, "read_text", read_text)
 
@@ -80,3 +84,34 @@ def test_gptme_logs_are_read_as_utf8(tmp_path: Path):
     (tmp_path / "logs" / "conversation.jsonl").write_bytes(log.encode())
 
     assert env.get_logs() == {"conversation.jsonl": log}
+
+
+def test_write_results_round_trips_non_ascii_output(tmp_path: Path, monkeypatch):
+    # The saved gen/run streams are the model's and the command's output. In
+    # the locale, a Windows host cannot write "你好" and the save fails after
+    # the whole run has finished.
+    from gptme.eval.main import read_results_from_csv, write_results
+    from gptme.eval.types import CaseResult, EvalResult, ModelConfig
+
+    monkeypatch.setenv("EVAL_RESULTS_DIR", str(tmp_path / "results"))
+    config = ModelConfig(model="test-model", tool_format="tool")
+    result = EvalResult(
+        name="hello",
+        status="success",
+        results=[CaseResult(name="ok", passed=True, duration=0.1)],
+        timings={"gen": 1.0, "run": 0.5, "eval": 0.1},
+        gen_stdout=TEXT,
+        gen_stderr="",
+        run_stdout="résultat ✅\n",
+        run_stderr="",
+        log_dir=tmp_path / "logs",
+        workspace_dir=tmp_path / "工作区",
+    )
+
+    write_results({config: [result]})
+
+    [csv_file] = (tmp_path / "results").rglob("eval_results.csv")
+    [restored] = read_results_from_csv(str(csv_file))[config]
+    assert restored.gen_stdout == TEXT
+    assert restored.run_stdout == "résultat ✅\n"
+    assert restored.workspace_dir == tmp_path / "工作区"
